@@ -8,6 +8,8 @@ from types import MappingProxyType
 from typing import Any
 
 from .claims import Actor, IamClaims
+from .errors import ForbiddenError
+from .machine import is_machine_token
 from .permissions import PermissionKey, has_permission
 
 
@@ -36,6 +38,8 @@ class IamUser:
     def from_claims(cls, claims: IamClaims, permissions: frozenset[str]) -> IamUser:
         """Build a user value object from claims and resolved permissions."""
 
+        if is_machine_token(claims.claims):
+            raise ForbiddenError("user identity required")
         return cls(
             user_id=claims.subject,
             application_id=claims.application_id,

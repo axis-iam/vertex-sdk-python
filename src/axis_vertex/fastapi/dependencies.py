@@ -10,11 +10,14 @@ from fastapi import HTTPException, Request, status
 from axis_vertex.client import IamClient
 from axis_vertex.context import IamContext
 from axis_vertex.errors import UnauthorizedError
+from axis_vertex.machine import AuthenticationDependencyError, MachinePrincipal
 from axis_vertex.permissions import PermissionKey, has_all_permissions, has_any_permission
 
 
 async def _context_from_request(iam: IamClient, request: Request) -> IamContext:
     existing = getattr(request.state, "iam_context", None)
+    if isinstance(existing, MachinePrincipal):
+        raise _http_error(status.HTTP_403_FORBIDDEN, "USER_REQUIRED", "user identity required")
     if isinstance(existing, IamContext):
         return existing
     token = _bearer_token(request)
@@ -24,7 +27,14 @@ async def _context_from_request(iam: IamClient, request: Request) -> IamContext:
         context = await iam.authenticate(token)
     except UnauthorizedError as exc:
         raise _http_error(status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED", str(exc)) from exc
+    except AuthenticationDependencyError:
+        raise _http_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "AUTH_DEPENDENCY_UNAVAILABLE",
+            "authentication service unavailable",
+        ) from None
     request.state.iam_context = context
+    if isinstance(context, MachinePrincipal):
+        raise _http_error(status.HTTP_403_FORBIDDEN, "USER_REQUIRED", "user identity required")
     return context
 
 
@@ -33,6 +43,36 @@ def get_iam_context(iam: IamClient) -> Callable[[Request], object]:
 
     async def dependency(request: Request) -> IamContext:
         return await _context_from_request(iam, request)
+
+    return dependency
+
+
+def require_machine_scope(iam: IamClient, scope: str) -> Callable[[Request], object]:
+    import re
+
+    if re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+", scope) is None:
+        raise ValueError("exact machine scope is required")
+
+    async def dependency(request: Request) -> MachinePrincipal:
+        principal = getattr(request.state, "iam_context", None)
+        if principal is None:
+            token = _bearer_token(request)
+            if not token:
+                raise _http_error(401, "UNAUTHORIZED", "missing bearer token")
+            try:
+                principal = await iam.authenticate(token)
+            except UnauthorizedError:
+                raise _http_error(401, "UNAUTHORIZED", "invalid bearer token") from None
+            except AuthenticationDependencyError:
+                raise _http_error(
+                    503, "AUTH_DEPENDENCY_UNAVAILABLE", "authentication service unavailable",
+                ) from None
+            request.state.iam_context = principal
+        if not isinstance(principal, MachinePrincipal):
+            raise _http_error(403, "MACHINE_REQUIRED", "machine identity required")
+        if not principal.has_scope(scope):
+            raise _http_error(403, "INSUFFICIENT_SCOPE", "required scope is missing")
+        return principal
 
     return dependency
 

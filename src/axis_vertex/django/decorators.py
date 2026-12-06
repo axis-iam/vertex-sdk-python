@@ -9,6 +9,7 @@ from typing import Concatenate, ParamSpec, cast
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
 from axis_vertex.context import IamContext
+from axis_vertex.machine import MachinePrincipal
 from axis_vertex.permissions import PermissionKey, has_all_permissions, has_any_permission
 
 P = ParamSpec("P")
@@ -24,6 +25,8 @@ def require_permission(
     def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
         @wraps(view)
         def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            if isinstance(getattr(request, "iam_context", None), MachinePrincipal):
+                return _json_error(403, "USER_REQUIRED", "user identity required")
             context = _require_context(request)
             if context is None:
                 return _json_error(401, "UNAUTHORIZED", "not authenticated")
@@ -50,6 +53,8 @@ def require_any_permission(
     def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
         @wraps(view)
         def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            if isinstance(getattr(request, "iam_context", None), MachinePrincipal):
+                return _json_error(403, "USER_REQUIRED", "user identity required")
             context = _require_context(request)
             if context is None:
                 return _json_error(401, "UNAUTHORIZED", "not authenticated")
@@ -76,6 +81,8 @@ def require_all_permissions(
     def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
         @wraps(view)
         def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            if isinstance(getattr(request, "iam_context", None), MachinePrincipal):
+                return _json_error(403, "USER_REQUIRED", "user identity required")
             context = _require_context(request)
             if context is None:
                 return _json_error(401, "UNAUTHORIZED", "not authenticated")
@@ -100,6 +107,8 @@ def require_step_up(
     def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
         @wraps(view)
         def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            if isinstance(getattr(request, "iam_context", None), MachinePrincipal):
+                return _json_error(403, "USER_REQUIRED", "user identity required")
             context = _require_context(request)
             if context is None:
                 return _json_error(401, "UNAUTHORIZED", "not authenticated")
@@ -121,6 +130,8 @@ def require_no_impersonation() -> Callable[
     def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
         @wraps(view)
         def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            if isinstance(getattr(request, "iam_context", None), MachinePrincipal):
+                return _json_error(403, "USER_REQUIRED", "user identity required")
             context = _require_context(request)
             if context is None:
                 return _json_error(401, "UNAUTHORIZED", "not authenticated")
@@ -140,6 +151,29 @@ def require_no_impersonation() -> Callable[
 def _require_context(request: HttpRequest) -> IamContext | None:
     value = getattr(request, "iam_context", None)
     return value if isinstance(value, IamContext) else None
+
+
+def require_machine_scope(scope: str) -> Callable[[ViewFunc[P]], ViewFunc[P]]:
+    import re
+
+    if re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+", scope) is None:
+        raise ValueError("exact machine scope is required")
+
+    def decorator(view: ViewFunc[P]) -> ViewFunc[P]:
+        @wraps(view)
+        def wrapped(request: HttpRequest, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
+            principal = getattr(request, "iam_context", None)
+            if principal is None:
+                return _json_error(401, "UNAUTHORIZED", "not authenticated")
+            if not isinstance(principal, MachinePrincipal):
+                return _json_error(403, "MACHINE_REQUIRED", "machine identity required")
+            if not principal.has_scope(scope):
+                return _json_error(403, "INSUFFICIENT_SCOPE", "required scope is missing")
+            return view(request, *args, **kwargs)
+
+        return cast("ViewFunc[P]", wrapped)
+
+    return decorator
 
 
 def _json_error(status_code: int, code: str, message: str) -> JsonResponse:

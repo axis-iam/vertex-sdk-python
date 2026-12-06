@@ -37,6 +37,7 @@ class IamConfig:
     permission_cache_ttl: float = 300.0
     user_profile_cache_ttl: float = 60.0
     fail_open: bool = False
+    allow_machine_tokens: bool = False
 
     def __post_init__(self) -> None:
         endpoint = normalize_endpoint(self.endpoint)

@@ -73,6 +73,7 @@ from .account_security import (
 from .claims import Actor, IamClaims
 from .client import IamClient
 from .config import IamConfig
+from .machine import AuthenticationDependencyError, ClientCredentialsTokenClient, MachineAccessToken, MachinePrincipal, MachineTokenError
 from .context import IamContext, IamUser
 from .errors import (
     ForbiddenError,
@@ -211,6 +212,11 @@ from .profile import (
 )
 
 __all__ = [
+    "AuthenticationDependencyError",
+    "ClientCredentialsTokenClient",
+    "MachineAccessToken",
+    "MachinePrincipal",
+    "MachineTokenError",
     "AccountIdentifier",
     "AccountIdentifiers",
     "AccountLoginMethod",

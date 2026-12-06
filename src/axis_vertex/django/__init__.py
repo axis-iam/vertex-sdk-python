@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .decorators import (
+    require_machine_scope,
     require_all_permissions,
     require_any_permission,
     require_no_impersonation,
@@ -21,6 +22,7 @@ from .web_session import (
 )
 
 __all__ = [
+    "require_machine_scope",
     "IamAuthenticationMiddleware",
     "require_all_permissions",
     "require_any_permission",

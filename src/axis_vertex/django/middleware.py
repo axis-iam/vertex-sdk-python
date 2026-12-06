@@ -11,6 +11,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from axis_vertex.client import IamClient
 from axis_vertex.config import IamConfig
 from axis_vertex.errors import UnauthorizedError
+from axis_vertex.machine import AuthenticationDependencyError
 
 
 def get_default_client() -> IamClient:
@@ -29,6 +30,7 @@ def get_default_client() -> IamClient:
             client_secret=str(cfg["CLIENT_SECRET"]),
             resource_audience=str(cfg["RESOURCE_AUDIENCE"]),
             issuer=str(cfg["ISSUER"]) if cfg.get("ISSUER") else None,
+            allow_machine_tokens=cfg.get("ALLOW_MACHINE_TOKENS") is True,
         )
     )
 
@@ -49,6 +51,10 @@ class IamAuthenticationMiddleware:
                 request.iam_context = self.iam.authenticate_sync(value[7:].strip())
             except UnauthorizedError as exc:
                 return _json_error(401, "UNAUTHORIZED", str(exc))
+            except AuthenticationDependencyError:
+                return _json_error(
+                    503, "AUTH_DEPENDENCY_UNAVAILABLE", "authentication service unavailable",
+                )
         return self.get_response(request)
 
 

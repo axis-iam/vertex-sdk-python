@@ -378,3 +378,27 @@ The headless account-security guide also covers authenticated identifier-managem
 and the nullable, adapter-returned LINK target presentation; neither triggers browser orchestration.
 
 The account-security guide includes the typed live recovery-code remainder read (not generation-time count). Python sync wrappers own a reusable loop/pool with explicit `close_sync()`; async handlers use `await`.
+## Application resource machine JWTs
+
+Create an `APPLICATION_RESOURCE` M2M client in its target Application and grant existing Permission keys independently
+of user roles. Keep its secret in trusted server code:
+
+```python
+import os
+from axis_vertex import ClientCredentialsTokenClient
+
+caller = ClientCredentialsTokenClient(
+    os.environ["IAM_ISSUER"], os.environ["IAM_CLIENT_ID"],
+    os.environ["IAM_CLIENT_SECRET"], ["orders:read"],
+)
+token = await caller.request_token()
+```
+
+Send `token.access_token` as Bearer to the intended resource and never log it. Token requests require explicit,
+distinct, nonempty exact scopes from current client grants, with no refresh token or target override.
+The resource uses `IamConfig` with its trusted endpoint/resource audience and `allow_machine_tokens=True`.
+Machine JWT validation requires ES256, exact machine claims, 300 second lifetime and 30 seconds of clock skew.
+`MachinePrincipal` remains separate from `IamContext`; user-only APIs reject machines. FastAPI's
+`require_machine_scope(iam, "orders:read")` dependency and Django's `require_machine_scope("orders:read")`
+decorator check verified exact scopes without user-role resolution. Missing/invalid tokens return 401,
+insufficient scope/user-only routes return 403, and unavailable trusted keys return 503. Opaque tokens remain unsupported.

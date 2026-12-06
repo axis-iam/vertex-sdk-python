@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .dependencies import (
     get_iam_context,
+    require_machine_scope,
     require_all_permissions,
     require_any_permission,
     require_no_impersonation,
@@ -21,6 +22,7 @@ from .web_session import (
 __all__ = [
     "IamAuthenticationMiddleware",
     "get_iam_context",
+    "require_machine_scope",
     "require_all_permissions",
     "require_any_permission",
     "require_no_impersonation",

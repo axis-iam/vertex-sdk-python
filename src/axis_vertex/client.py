@@ -22,6 +22,7 @@ from .config import IamConfig
 from .context import IamContext, IamUser
 from .current_user import CurrentUser
 from .errors import IamApiError, UnauthorizedError
+from .machine import AuthenticationDependencyError, MachinePrincipal, is_machine_token
 from .permissions import PermissionDefinition
 from .profile import (
     AccountOrganization,
@@ -92,26 +93,37 @@ class IamClient(AccountSecurityOperations):
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise UnauthorizedError("JWT kid header is required")
-        key_data = await self._jwk_for_kid(kid)
+        try:
+            key_data = await self._jwk_for_kid(kid)
+        except (httpx.HTTPError, IamApiError):
+            raise AuthenticationDependencyError("authentication service unavailable") from None
         try:
             key = jwt.PyJWK.from_dict(key_data).key
+            unverified = jwt.decode(token, options={"verify_signature": False})
             payload = jwt.decode(
                 token,
                 key=key,
                 algorithms=["RS256", "ES256"],
                 audience=self.config.resource_audience,
                 issuer=self.config.issuer,
+                leeway=30 if is_machine_token(unverified) else 0,
             )
         except jwt.ExpiredSignatureError as exc:
             raise UnauthorizedError("bearer token is expired") from exc
         except jwt.InvalidTokenError as exc:
             raise UnauthorizedError("bearer token is invalid") from exc
+        if is_machine_token(payload):
+            if not self.config.allow_machine_tokens or header.get("alg") != "ES256":
+                raise UnauthorizedError("machine tokens are not enabled")
+            MachinePrincipal.from_verified_claims(payload)
         return IamClaims.from_mapping(payload)
 
-    async def authenticate(self, access_token: str) -> IamContext:
+    async def authenticate(self, access_token: str) -> IamContext | MachinePrincipal:
         """Verify a token, resolve role permissions, and build request context."""
 
         claims = await self.verify_token(access_token)
+        if is_machine_token(claims.claims):
+            return MachinePrincipal.from_verified_claims(claims.claims)
         permissions = await self.resolve_permissions(tuple(claims.roles))
         user = IamUser.from_claims(claims, permissions)
         return IamContext(user=user, access_token=_normalize_bearer(access_token))
@@ -524,7 +536,7 @@ class IamClient(AccountSecurityOperations):
                 out.append(PermissionDefinition(resource=resource, action=action))
         return out
 
-    def authenticate_sync(self, access_token: str) -> IamContext:
+    def authenticate_sync(self, access_token: str) -> IamContext | MachinePrincipal:
         """Synchronous wrapper for Django-style integrations."""
 
         return self._sync_runtime.run(self.authenticate(access_token))

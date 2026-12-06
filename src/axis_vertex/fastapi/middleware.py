@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from axis_vertex.client import IamClient
 from axis_vertex.errors import UnauthorizedError
+from axis_vertex.machine import AuthenticationDependencyError
 
 
 class IamAuthenticationMiddleware(BaseHTTPMiddleware):
@@ -31,4 +32,6 @@ class IamAuthenticationMiddleware(BaseHTTPMiddleware):
                 request.state.iam_context = await self._iam.authenticate(value[7:].strip())
             except UnauthorizedError:
                 return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+            except AuthenticationDependencyError:
+                return Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
         return await call_next(request)
