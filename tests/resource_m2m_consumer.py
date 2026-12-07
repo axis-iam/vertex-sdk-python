@@ -4,6 +4,7 @@ import importlib.metadata
 import json
 import os
 import sys
+import subprocess
 from pathlib import Path
 
 import django
@@ -32,7 +33,13 @@ def configuration(endpoint=None):
         endpoint=endpoint or FIXTURE["issuer"], client_id=resource["client"]["clientId"],
         client_secret=resource["clientSecret"],
         resource_audience=FIXTURE["primary"]["app"]["resourceAudience"],
-        allow_machine_tokens=True)
+        allow_machine_tokens=True, issuer=FIXTURE["issuer"], accepted_token_formats=("JWT", "OPAQUE"),
+        introspection_endpoint=(endpoint or FIXTURE["issuer"]) + "/oauth2/introspect",
+        introspection_client_id=resource["client"]["clientId"], introspection_client_secret=resource["clientSecret"])
+
+
+def control(operation, *arguments):
+    subprocess.run([FIXTURE["controlPython"], FIXTURE["controlScript"], "control", operation, *arguments], check=True, capture_output=True)
 
 
 async def acquire(which):
@@ -42,8 +49,6 @@ async def acquire(which):
 
 
 async def verify_async():
-    token = await acquire("primary")
-    other = await acquire("other")
     iam = IamClient(configuration())
     calls = 0
 
@@ -74,7 +79,13 @@ async def verify_async():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://localhost",
     ) as caller:
-        for path, bearer, expected in (
+        for format in ("JWT", "OPAQUE", "JWT"):
+          control(format)
+          control(format, "--group", "other")
+          token = await acquire("primary")
+          other = await acquire("other")
+          assert token.access_token.startswith("av_at_v1_") == (format == "OPAQUE")
+          for path, bearer, expected in (
             ("/read", token.access_token, 200), ("/write", token.access_token, 403),
             ("/user", token.access_token, 403), ("/read", "", 401), ("/read", "invalid", 401),
             ("/read", other.access_token, 401), ("/read", "", 401),
@@ -83,6 +94,30 @@ async def verify_async():
             headers = {"Authorization": "Bearer " + bearer} if bearer else {}
             response = await caller.get(path, headers=headers)
             assert response.status_code == expected, (path, response.status_code, expected)
+          if format == "OPAQUE":
+            async def check(bearer, expected):
+                result = await caller.get("/read", headers={"Authorization": "Bearer " + bearer})
+                assert result.status_code == expected, ("strict", result.status_code, expected)
+            await check("av_at_v1_" + "a" * 43, 401)
+            control("unlicense", "--client", "resource")
+            await check(token.access_token, 503)
+            control("license", "--client", "resource")
+            await check(token.access_token, 200)
+            credentials = FIXTURE["primary"]["caller"]
+            async with httpx.AsyncClient() as protocol:
+                revoked = await protocol.post(FIXTURE["issuer"] + "/oauth2/revoke", data={"token": token.access_token},
+                                              auth=(credentials["client"]["clientId"], credentials["clientSecret"]))
+                assert revoked.status_code == 200
+            await check(token.access_token, 401)
+            token = await acquire("primary")
+            await check(token.access_token, 200)
+            control("expire")
+            await check(token.access_token, 401)
+            token = await acquire("primary")
+            control("disable")
+            await check(token.access_token, 401)
+            control("enable")
+            await check(token.access_token, 401)
     assert calls == 0
     unavailable = IamClient(configuration("http://localhost:1"))
     outage = FastAPI()
@@ -103,6 +138,10 @@ async def verify_async():
 
 
 TOKEN, OTHER = asyncio.run(verify_async())
+control("OPAQUE")
+control("OPAQUE", "--group", "other")
+TOKEN = asyncio.run(acquire("primary")).access_token
+OTHER = asyncio.run(acquire("other")).access_token
 
 settings.configure(
     SECRET_KEY="noncredential-local-test-settings", ROOT_URLCONF=__name__,
@@ -113,6 +152,10 @@ settings.configure(
         "CLIENT_SECRET": FIXTURE["primary"]["resource"]["clientSecret"],
         "RESOURCE_AUDIENCE": FIXTURE["primary"]["app"]["resourceAudience"],
         "ALLOW_MACHINE_TOKENS": True,
+        "ACCEPTED_TOKEN_FORMATS": ["JWT", "OPAQUE"],
+        "INTROSPECTION_ENDPOINT": FIXTURE["issuer"] + "/oauth2/introspect",
+        "INTROSPECTION_CLIENT_ID": FIXTURE["primary"]["resource"]["client"]["clientId"],
+        "INTROSPECTION_CLIENT_SECRET": FIXTURE["primary"]["resource"]["clientSecret"],
     },
 )
 django.setup()
@@ -141,4 +184,6 @@ for route, bearer, expected in (("read", TOKEN, 200), ("write", TOKEN, 403), ("u
     headers = {"HTTP_AUTHORIZATION": "Bearer " + bearer} if bearer else {}
     response = caller.get("/" + route, **headers)
     assert response.status_code == expected, (route, response.status_code, expected)
-print("Installed Python archive: real FastAPI/Django machine requests PASS; credentials redacted")
+control("JWT")
+control("JWT", "--group", "other")
+print("Installed Python archive: real FastAPI JWT/Opaque/JWT and Django Opaque requests PASS; credentials redacted")

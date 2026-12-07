@@ -19,10 +19,9 @@ ENV.update({
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
 })
 ENV.update(NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
-ENV["RESOURCE_M2M_FIXTURE"] = str(Path(ENV.get(
-    "RESOURCE_M2M_FIXTURE",
-    ROOT / "../../axis-iam/build/resource-m2m/private/fixture.json",
-)).resolve())
+if "RESOURCE_M2M_FIXTURE" not in ENV:
+    raise ValueError("Explicit task-owned RESOURCE_M2M_FIXTURE is required")
+ENV["RESOURCE_M2M_FIXTURE"] = str(Path(ENV["RESOURCE_M2M_FIXTURE"]).resolve())
 
 
 def run(args, cwd=ROOT):
@@ -98,7 +97,8 @@ def main():
         "status": "PASS", "sourceSha256": source.hexdigest(), "artifacts": hashes,
         "dependencies": dependencies, "consumer": "two fresh venvs, wheel and sdist",
         "frameworks": "FastAPI async, Django sync",
-        "requests": "real Server JWT: 200/401/403/503 and cross-App denial",
+        "requests": "task-owned Server JWT/Opaque/JWT: 200/401/403/503, strict revoke/expiry/client state and cross-App denial",
+        "fixture": json.loads(Path(ENV["RESOURCE_M2M_FIXTURE"]).read_text())["runtimeIdentity"],
     }
     (WORK / "result.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result))

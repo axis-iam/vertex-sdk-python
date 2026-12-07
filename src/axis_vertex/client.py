@@ -86,6 +86,12 @@ class IamClient(AccountSecurityOperations):
         token = _normalize_bearer(access_token)
         if not token:
             raise UnauthorizedError("bearer token is required")
+        if token.startswith("av_at_"):
+            if not re.fullmatch(r"av_at_v1_[A-Za-z0-9_-]{43}", token) or "OPAQUE" not in self.config.accepted_token_formats:
+                raise UnauthorizedError("unsupported access token representation")
+            return await self._introspect(token)
+        if "JWT" not in self.config.accepted_token_formats:
+            raise UnauthorizedError("JWT is not accepted")
         try:
             header = jwt.get_unverified_header(token)
         except jwt.InvalidTokenError as exc:
@@ -116,6 +122,49 @@ class IamClient(AccountSecurityOperations):
             if not self.config.allow_machine_tokens or header.get("alg") != "ES256":
                 raise UnauthorizedError("machine tokens are not enabled")
             MachinePrincipal.from_verified_claims(payload)
+        return IamClaims.from_mapping(payload)
+
+    async def _introspect(self, token: str) -> IamClaims:
+        endpoint = self.config.introspection_endpoint
+        client_id = self.config.introspection_client_id
+        secret = self.config.introspection_client_secret
+        if endpoint is None or client_id is None or secret is None:
+            raise AuthenticationDependencyError("introspection configuration unavailable")
+        try:
+            async with asyncio.timeout(2):
+                async with self._http_for_call().stream(
+                    "POST", endpoint, data={"token": token}, auth=httpx.BasicAuth(client_id, secret),
+                    headers={"Accept": "application/json", "Cache-Control": "no-store"},
+                    timeout=httpx.Timeout(2, connect=1), follow_redirects=False,
+                ) as response:
+                    if response.status_code != 200:
+                        raise AuthenticationDependencyError("authentication service unavailable")
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        content.extend(chunk)
+                        if len(content) > 65536:
+                            raise AuthenticationDependencyError("invalid introspection response")
+                    payload = json.loads(content)
+        except (httpx.HTTPError, TimeoutError, ValueError):
+            raise AuthenticationDependencyError("authentication service unavailable") from None
+        if not isinstance(payload, dict) or type(payload.get("active")) is not bool:
+            raise AuthenticationDependencyError("invalid introspection response")
+        if payload["active"] is False:
+            raise UnauthorizedError("inactive access token")
+        audience, issued, expires = payload.get("aud"), payload.get("iat"), payload.get("exp")
+        if (payload.get("iss") != self.config.issuer or not isinstance(audience, list)
+            or self.config.resource_audience not in audience or type(issued) is not int
+            or type(expires) is not int or issued > time.time() or expires <= time.time() or expires <= issued
+            or any(not isinstance(payload.get(key), str) or not payload[key] for key in ("sub", "client_id", "jti", "app_id"))
+            or payload.get("azp") != payload["client_id"] or not _CANONICAL_UUID.fullmatch(payload["app_id"])):
+            raise UnauthorizedError("invalid access token binding")
+        if is_machine_token(payload):
+            if not self.config.allow_machine_tokens:
+                raise UnauthorizedError("machine tokens are not enabled")
+            MachinePrincipal.from_verified_claims(payload)
+        elif (not isinstance(payload.get("sid"), str) or not payload["sid"]
+              or not _CANONICAL_UUID.fullmatch(payload["sub"])):
+            raise UnauthorizedError("user session binding is required")
         return IamClaims.from_mapping(payload)
 
     async def authenticate(self, access_token: str) -> IamContext | MachinePrincipal:

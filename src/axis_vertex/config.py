@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from .errors import IamConfigError
 
@@ -29,7 +30,7 @@ class IamConfig:
 
     endpoint: str
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     resource_audience: str = ""
     issuer: str | None = None
     http_timeout: float = 5.0
@@ -38,6 +39,10 @@ class IamConfig:
     user_profile_cache_ttl: float = 60.0
     fail_open: bool = False
     allow_machine_tokens: bool = False
+    accepted_token_formats: tuple[str, ...] = ("JWT",)
+    introspection_endpoint: str | None = None
+    introspection_client_id: str | None = None
+    introspection_client_secret: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         endpoint = normalize_endpoint(self.endpoint)
@@ -60,6 +65,15 @@ class IamConfig:
 
         if self.http_timeout <= 0:
             raise IamConfigError("http_timeout must be positive")
+        if not self.accepted_token_formats or set(self.accepted_token_formats) - {"JWT", "OPAQUE"}:
+            raise IamConfigError("accepted_token_formats must contain JWT or OPAQUE")
+        if "OPAQUE" in self.accepted_token_formats:
+            address = urlsplit(self.introspection_endpoint or "")
+            if (not address.hostname or address.username or address.password or address.query or address.fragment
+                or address.scheme != "https" and not (address.scheme == "http" and address.hostname in {"localhost", "127.0.0.1", "::1"})
+                or not self.introspection_client_id or ":" in self.introspection_client_id
+                or not self.introspection_client_secret):
+                raise IamConfigError("trusted introspection endpoint and server credentials are required")
         if self.jwks_cache_ttl <= 0:
             raise IamConfigError("jwks_cache_ttl must be positive")
         if self.permission_cache_ttl <= 0:

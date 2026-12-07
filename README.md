@@ -3,6 +3,22 @@
 Server-side Python SDK for Axis Vertex resource APIs. The package distribution is
 `axis-iam-vertex`; the import package is `axis_vertex`.
 
+## Opaque resource access tokens (candidate)
+
+JWT is the default accepted format. On the resource server, configure `IamConfig` with
+`accepted_token_formats=("JWT", "OPAQUE")`, trusted `issuer`, `resource_audience`,
+`introspection_endpoint=issuer + "/oauth2/introspect"`, `introspection_client_id` and
+`introspection_client_secret`. The confidential WEB/M2M introspecting Client must have explicit verification
+permission in the same Application. Keep credentials on the server; public/browser Clients never receive them.
+FastAPI and Django compose the same verifier; `allow_machine_tokens=True` explicitly permits resource machine callers.
+
+Every Opaque request checks current IAM state, with zero positive/negative cache, no retries, stale result or JWT
+fallback. Invalid/inactive tokens return 401, missing scope 403, and introspection failures 503 through
+`AuthenticationDependencyError`. Deploy verification before JWT→Opaque→JWT issuance changes and retain JWT
+acceptance until older JWTs expire. Existing Opaque tokens keep their own revocation/lifetime rules when issuance
+returns to JWT. ID tokens and IAM management tokens remain JWT. Wheel/sdist consumers identify exact candidates;
+this source change does not publish a new package.
+
 This SDK verifies Axis Vertex-issued access tokens, resolves `roles -> permissions` at
 runtime, exposes request-local user context, and provides FastAPI/Django guards.
 Optional `server_session` supports Hosted/custom OAuth callbacks in FastAPI and Django.

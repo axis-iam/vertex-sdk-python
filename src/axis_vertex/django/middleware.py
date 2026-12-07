@@ -31,6 +31,10 @@ def get_default_client() -> IamClient:
             resource_audience=str(cfg["RESOURCE_AUDIENCE"]),
             issuer=str(cfg["ISSUER"]) if cfg.get("ISSUER") else None,
             allow_machine_tokens=cfg.get("ALLOW_MACHINE_TOKENS") is True,
+            accepted_token_formats=tuple(cfg.get("ACCEPTED_TOKEN_FORMATS", ("JWT",))),
+            introspection_endpoint=cfg.get("INTROSPECTION_ENDPOINT"),
+            introspection_client_id=cfg.get("INTROSPECTION_CLIENT_ID"),
+            introspection_client_secret=cfg.get("INTROSPECTION_CLIENT_SECRET"),
         )
     )
 

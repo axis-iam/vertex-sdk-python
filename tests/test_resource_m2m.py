@@ -19,6 +19,46 @@ from axis_vertex import (
 )
 from axis_vertex.fastapi import get_iam_context, require_machine_scope
 from axis_vertex.testing import MockIamServer
+from axis_vertex.machine import AuthenticationDependencyError
+
+
+async def test_opaque_strict_state_never_caches_or_downgrades():
+    now = int(time.time())
+    active = {"active": True, "iss": "https://issuer.example", "aud": ["api://orders"], "sub": "client:service-a",
+              "app_id": "019a9fff-1234-7000-8000-000000000001", "client_id": "service-a", "azp": "service-a",
+              "token_use": "machine", "grant_type": "client_credentials", "jti": "opaque-id", "iat": now, "exp": now + 300,
+              "scope": "orders:read", "scp": ["orders:read"]}
+    state = {"status": 200, "body": active}
+    calls = []
+
+    def transport(request):
+        calls.append(request.url.path)
+        assert request.url.path == "/oauth2/introspect"
+        assert request.headers["cache-control"] == "no-store"
+        return httpx.Response(state["status"], json=state["body"])
+
+    settings = IamConfig(endpoint="https://issuer.example", client_id="resource", client_secret="fixture-only", resource_audience="api://orders",
+                         allow_machine_tokens=True, accepted_token_formats=("JWT", "OPAQUE"),
+                         introspection_endpoint="https://issuer.example/oauth2/introspect", introspection_client_id="resource", introspection_client_secret="fixture-only")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        iam = IamClient(settings, http_client=http)
+        token = "av_at_v1_" + "a" * 43
+        assert isinstance(await iam.authenticate(token), MachinePrincipal)
+        state["body"] = {"active": False}
+        with pytest.raises(UnauthorizedError):
+            await iam.authenticate(token)
+        state["status"] = 503
+        with pytest.raises(AuthenticationDependencyError):
+            await iam.authenticate(token)
+        state.update(status=200, body=active)
+        assert isinstance(await iam.authenticate(token), MachinePrincipal)
+        state["body"] = {"active": "true"}
+        with pytest.raises(AuthenticationDependencyError):
+            await iam.authenticate(token)
+        with pytest.raises(UnauthorizedError):
+            await iam.authenticate("av_at_v2_" + "a" * 43)
+    assert calls == ["/oauth2/introspect"] * 5
+    assert "fixture-only" not in repr(settings)
 
 
 @pytest.fixture
