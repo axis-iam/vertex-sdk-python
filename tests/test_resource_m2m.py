@@ -18,16 +18,21 @@ from axis_vertex import (
     UnauthorizedError,
 )
 from axis_vertex.fastapi import get_iam_context, require_machine_scope
-from axis_vertex.testing import MockIamServer
 from axis_vertex.machine import AuthenticationDependencyError
+from axis_vertex.testing import MockIamServer
 
 
 async def test_opaque_strict_state_never_caches_or_downgrades():
     now = int(time.time())
-    active = {"active": True, "iss": "https://issuer.example", "aud": ["api://orders"], "sub": "client:service-a",
-              "app_id": "019a9fff-1234-7000-8000-000000000001", "client_id": "service-a", "azp": "service-a",
-              "token_use": "machine", "grant_type": "client_credentials", "jti": "opaque-id", "iat": now, "exp": now + 300,
-              "scope": "orders:read", "scp": ["orders:read"]}
+    active = {
+        "active": True, "iss": "https://issuer.example", "aud": ["api://orders"],
+        "sub": "client:service-a",
+        "app_id": "019a9fff-1234-7000-8000-000000000001",
+        "client_id": "service-a", "azp": "service-a",
+        "token_use": "machine", "grant_type": "client_credentials",
+        "jti": "opaque-id", "iat": now, "exp": now + 300,
+        "scope": "orders:read", "scp": ["orders:read"],
+    }
     state = {"status": 200, "body": active}
     calls = []
 
@@ -37,9 +42,13 @@ async def test_opaque_strict_state_never_caches_or_downgrades():
         assert request.headers["cache-control"] == "no-store"
         return httpx.Response(state["status"], json=state["body"])
 
-    settings = IamConfig(endpoint="https://issuer.example", client_id="resource", client_secret="fixture-only", resource_audience="api://orders",
-                         allow_machine_tokens=True, accepted_token_formats=("JWT", "OPAQUE"),
-                         introspection_endpoint="https://issuer.example/oauth2/introspect", introspection_client_id="resource", introspection_client_secret="fixture-only")
+    settings = IamConfig(
+        endpoint="https://issuer.example", client_id="resource",
+        client_secret="fixture-only", resource_audience="api://orders",
+        allow_machine_tokens=True, accepted_token_formats=("JWT", "OPAQUE"),
+        introspection_endpoint="https://issuer.example/oauth2/introspect",
+        introspection_client_id="resource", introspection_client_secret="fixture-only",
+    )
     async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
         iam = IamClient(settings, http_client=http)
         token = "av_at_v1_" + "a" * 43

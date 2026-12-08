@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from .decorators import (
-    require_machine_scope,
     require_all_permissions,
     require_any_permission,
+    require_machine_scope,
     require_no_impersonation,
     require_permission,
     require_step_up,

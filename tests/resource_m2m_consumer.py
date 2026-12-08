@@ -3,8 +3,8 @@ import asyncio
 import importlib.metadata
 import json
 import os
-import sys
 import subprocess
+import sys
 from pathlib import Path
 
 import django
@@ -33,19 +33,27 @@ def configuration(endpoint=None):
         endpoint=endpoint or FIXTURE["issuer"], client_id=resource["client"]["clientId"],
         client_secret=resource["clientSecret"],
         resource_audience=FIXTURE["primary"]["app"]["resourceAudience"],
-        allow_machine_tokens=True, issuer=FIXTURE["issuer"], accepted_token_formats=("JWT", "OPAQUE"),
+        allow_machine_tokens=True, issuer=FIXTURE["issuer"],
+        accepted_token_formats=("JWT", "OPAQUE"),
         introspection_endpoint=(endpoint or FIXTURE["issuer"]) + "/oauth2/introspect",
-        introspection_client_id=resource["client"]["clientId"], introspection_client_secret=resource["clientSecret"])
+        introspection_client_id=resource["client"]["clientId"],
+        introspection_client_secret=resource["clientSecret"],
+    )
 
 
 def control(operation, *arguments):
-    subprocess.run([FIXTURE["controlPython"], FIXTURE["controlScript"], "control", operation, *arguments], check=True, capture_output=True)
+    subprocess.run(
+        [FIXTURE["controlPython"], FIXTURE["controlScript"], "control", operation, *arguments],
+        check=True, capture_output=True,
+    )
 
 
 async def acquire(which):
     caller = FIXTURE[which]["caller"]
-    return await ClientCredentialsTokenClient(FIXTURE["issuer"], caller["client"]["clientId"],
-        caller["clientSecret"], ["orders:read"]).request_token()
+    return await ClientCredentialsTokenClient(
+        FIXTURE["issuer"], caller["client"]["clientId"],
+        caller["clientSecret"], ["orders:read"],
+    ).request_token()
 
 
 async def verify_async():
@@ -105,8 +113,11 @@ async def verify_async():
             await check(token.access_token, 200)
             credentials = FIXTURE["primary"]["caller"]
             async with httpx.AsyncClient() as protocol:
-                revoked = await protocol.post(FIXTURE["issuer"] + "/oauth2/revoke", data={"token": token.access_token},
-                                              auth=(credentials["client"]["clientId"], credentials["clientSecret"]))
+                revoked = await protocol.post(
+                    FIXTURE["issuer"] + "/oauth2/revoke",
+                    data={"token": token.access_token},
+                    auth=(credentials["client"]["clientId"], credentials["clientSecret"]),
+                )
                 assert revoked.status_code == 200
             await check(token.access_token, 401)
             token = await acquire("primary")
@@ -186,4 +197,7 @@ for route, bearer, expected in (("read", TOKEN, 200), ("write", TOKEN, 403), ("u
     assert response.status_code == expected, (route, response.status_code, expected)
 control("JWT")
 control("JWT", "--group", "other")
-print("Installed Python archive: real FastAPI JWT/Opaque/JWT and Django Opaque requests PASS; credentials redacted")
+print(
+    "Installed Python archive: real FastAPI JWT/Opaque/JWT and Django Opaque requests PASS; "
+    "credentials redacted"
+)

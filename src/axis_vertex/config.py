@@ -69,11 +69,19 @@ class IamConfig:
             raise IamConfigError("accepted_token_formats must contain JWT or OPAQUE")
         if "OPAQUE" in self.accepted_token_formats:
             address = urlsplit(self.introspection_endpoint or "")
-            if (not address.hostname or address.username or address.password or address.query or address.fragment
-                or address.scheme != "https" and not (address.scheme == "http" and address.hostname in {"localhost", "127.0.0.1", "::1"})
+            if (
+                not address.hostname or address.username or address.password
+                or address.query or address.fragment
+                or address.scheme != "https" and not (
+                    address.scheme == "http"
+                    and address.hostname in {"localhost", "127.0.0.1", "::1"}
+                )
                 or not self.introspection_client_id or ":" in self.introspection_client_id
-                or not self.introspection_client_secret):
-                raise IamConfigError("trusted introspection endpoint and server credentials are required")
+                or not self.introspection_client_secret
+            ):
+                raise IamConfigError(
+                    "trusted introspection endpoint and server credentials are required"
+                )
         if self.jwks_cache_ttl <= 0:
             raise IamConfigError("jwks_cache_ttl must be positive")
         if self.permission_cache_ttl <= 0:

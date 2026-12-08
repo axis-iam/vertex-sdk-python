@@ -73,7 +73,6 @@ from .account_security import (
 from .claims import Actor, IamClaims
 from .client import IamClient
 from .config import IamConfig
-from .machine import AuthenticationDependencyError, ClientCredentialsTokenClient, MachineAccessToken, MachinePrincipal, MachineTokenError
 from .context import IamContext, IamUser
 from .errors import (
     ForbiddenError,
@@ -87,6 +86,13 @@ from .errors import (
     PortalOpenApiTransportError,
     StepUpRequiredError,
     UnauthorizedError,
+)
+from .machine import (
+    AuthenticationDependencyError,
+    ClientCredentialsTokenClient,
+    MachineAccessToken,
+    MachinePrincipal,
+    MachineTokenError,
 )
 from .permission_codegen import (
     generate_permission_constants,

@@ -87,7 +87,10 @@ class IamClient(AccountSecurityOperations):
         if not token:
             raise UnauthorizedError("bearer token is required")
         if token.startswith("av_at_"):
-            if not re.fullmatch(r"av_at_v1_[A-Za-z0-9_-]{43}", token) or "OPAQUE" not in self.config.accepted_token_formats:
+            if (
+                not re.fullmatch(r"av_at_v1_[A-Za-z0-9_-]{43}", token)
+                or "OPAQUE" not in self.config.accepted_token_formats
+            ):
                 raise UnauthorizedError("unsupported access token representation")
             return await self._introspect(token)
         if "JWT" not in self.config.accepted_token_formats:
@@ -133,7 +136,10 @@ class IamClient(AccountSecurityOperations):
         try:
             async with asyncio.timeout(2):
                 async with self._http_for_call().stream(
-                    "POST", endpoint, data={"token": token}, auth=httpx.BasicAuth(client_id, secret),
+                    "POST",
+                    endpoint,
+                    data={"token": token},
+                    auth=httpx.BasicAuth(client_id, secret),
                     headers={"Accept": "application/json", "Cache-Control": "no-store"},
                     timeout=httpx.Timeout(2, connect=1), follow_redirects=False,
                 ) as response:
@@ -152,11 +158,18 @@ class IamClient(AccountSecurityOperations):
         if payload["active"] is False:
             raise UnauthorizedError("inactive access token")
         audience, issued, expires = payload.get("aud"), payload.get("iat"), payload.get("exp")
-        if (payload.get("iss") != self.config.issuer or not isinstance(audience, list)
+        if (
+            payload.get("iss") != self.config.issuer or not isinstance(audience, list)
             or self.config.resource_audience not in audience or type(issued) is not int
-            or type(expires) is not int or issued > time.time() or expires <= time.time() or expires <= issued
-            or any(not isinstance(payload.get(key), str) or not payload[key] for key in ("sub", "client_id", "jti", "app_id"))
-            or payload.get("azp") != payload["client_id"] or not _CANONICAL_UUID.fullmatch(payload["app_id"])):
+            or type(expires) is not int
+            or issued > time.time() or expires <= time.time() or expires <= issued
+            or any(
+                not isinstance(payload.get(key), str) or not payload[key]
+                for key in ("sub", "client_id", "jti", "app_id")
+            )
+            or payload.get("azp") != payload["client_id"]
+            or not _CANONICAL_UUID.fullmatch(payload["app_id"])
+        ):
             raise UnauthorizedError("invalid access token binding")
         if is_machine_token(payload):
             if not self.config.allow_machine_tokens:
