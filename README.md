@@ -3,7 +3,7 @@
 Server-side Python SDK for Axis Vertex resource APIs. The package distribution is
 `axis-iam-vertex`; the import package is `axis_vertex`.
 
-## Opaque resource access tokens (candidate)
+## Opaque resource access tokens
 
 JWT is the default accepted format. On the resource server, configure `IamConfig` with
 `accepted_token_formats=("JWT", "OPAQUE")`, trusted `issuer`, `resource_audience`,
@@ -417,4 +417,6 @@ Machine JWT validation requires ES256, exact machine claims, 300 second lifetime
 `MachinePrincipal` remains separate from `IamContext`; user-only APIs reject machines. FastAPI's
 `require_machine_scope(iam, "orders:read")` dependency and Django's `require_machine_scope("orders:read")`
 decorator check verified exact scopes without user-role resolution. Missing/invalid tokens return 401,
-insufficient scope/user-only routes return 403, and unavailable trusted keys return 503. Opaque tokens remain unsupported.
+insufficient scope/user-only routes return 403, and unavailable trusted keys return 503. These JWT settings do not
+enable Opaque verification; configure the explicit introspection verifier described in “Opaque resource access
+tokens” above for Opaque or mixed-format APIs.
